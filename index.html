@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>MyPong</title>
+<meta name="description" content="A touch-screen Pong game styled as a blue table tennis table on a red sports hall floor, seen from above. Drag a finger to move your bat and play the computer at three difficulty levels, or share one screen with a friend. First to seven wins. Beating the computer adds to a win count that unlocks eight skins, from Classic to Solid Gold, which restyle the bat, ball, table and floor. Also called ping pong or table tennis arcade game.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MyPong">
+<meta name="theme-color" content="#a8322a">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&display=swap">
+<style>
+:root{color-scheme:dark;--floor:#a8322a;--deep:#7d211c;--panel:#0d3568;--ink:#fff;--ball:#ffd23c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--floor);color:var(--ink);font:600 18px/1.35 "Barlow Condensed","Arial Narrow",sans-serif;
+  display:flex;flex-direction:column;align-items:center;padding:10px 16px;gap:10px;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+header{display:flex;align-items:center;justify-content:space-between;width:100%;max-width:460px;gap:8px}
+#score{font-size:34px;font-weight:800;line-height:1;display:flex;gap:14px;align-items:baseline}
+#score small{font-size:17px;font-weight:600}
+main{flex:1;width:100%;display:grid;place-items:center;position:relative;container-type:size}
+#court{position:relative;width:min(100cqw,62.5cqh);aspect-ratio:5/8}
+canvas{display:block;width:100%;height:100%;touch-action:none;border-radius:6px;box-shadow:8px 12px 0 var(--deep)}
+button{white-space:nowrap;font:inherit;color:inherit;border:0;border-radius:6px;min-height:44px;min-width:44px;padding:6px 12px;background:var(--deep);cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+#panel{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:safe center;align-items:center;gap:12px;padding:20px;text-align:center;background:color-mix(in srgb,var(--panel) 90%,transparent);border-radius:6px;overflow-y:auto}
+#panel[hidden]{display:none}
+h1{font-size:clamp(38px,13cqw,52px);font-weight:800;line-height:1.05;margin:0}
+p{margin:0;max-width:18em}
+#panel button{width:min(100%,250px);font-size:21px;background:#fff;color:var(--panel);flex:none}
+#panel #go,#panel #use{background:var(--ball);color:#3a2500;font-weight:800}
+#lv{display:flex;gap:6px;width:min(100%,250px)}
+#panel #lv button{flex:1;font-size:18px;padding:4px;background:#fff3;color:#fff}
+#panel #lv [aria-pressed=true]{background:#fff;color:var(--panel)}
+#shop{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--panel);border-radius:6px}
+#shop header{flex:none}
+h2{font-size:30px;font-weight:800;line-height:1;margin:0}
+#done{background:var(--ball);color:#3a2500}
+#list{flex:1;overflow-y:auto;overscroll-behavior:contain;display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start;grid-auto-rows:max-content}
+#list button{min-height:max-content;padding:0 0 6px;display:block;height:auto;background:#fff2;overflow:hidden;line-height:1.2;border:3px solid transparent;touch-action:pan-y}
+#list button[aria-pressed=true]{border-color:var(--ball)}
+#list canvas{display:block;width:100%;height:auto;aspect-ratio:5/3;border-radius:0;box-shadow:none;margin-bottom:5px;touch-action:pan-y}
+#list b,#list span{display:block}#list b{font-weight:800;font-size:19px}#list span{font-size:16px}
+#list [aria-disabled=true] canvas{opacity:.4}
+[hidden]{display:none!important}
+</style></head><body>
+<header>
+  <button id="pause">Pause</button>
+  <div id="score" aria-live="polite"><small id="nb">You</small><span id="sb">0</span><span id="st">0</span><small id="nt">CPU</small></div>
+  <button id="snd" aria-pressed="true">Sound on</button>
+</header>
+<main><div id="court">
+  <canvas id="c" aria-label="Pong table"></canvas>
+  <div id="panel">
+    <h1 id="title">MyPong</h1>
+    <p id="msg">Drag anywhere on the table to move your bat. First to 7 wins.</p>
+    <button id="use" hidden>Use skin</button>
+    <button id="go" hidden>Resume</button>
+    <button id="one">Play the computer</button>
+    <div id="lv" role="group" aria-label="Difficulty"><button data-l="0">Easy</button><button data-l="1">Medium</button><button data-l="2">Hard</button></div>
+    <button id="two">Two players</button>
+    <button id="skins">Skins</button>
+  </div>
+  <div id="shop" role="dialog" aria-label="Skins" hidden>
+    <header><h2>Skins</h2><button id="done">Done</button></header>
+    <p id="prog"></p>
+    <div id="list"></div>
+  </div>
+</div></main>
+<script>
+{
+// ---- Settings you can play with ----
+const W=400, H=640, WIN=7;
+const BAT=84, BAT_H=16, R=9;             // bat width and thickness, ball radius
+const START=330, MAX=760, FASTER=1.05;   // ball speed, and speed-up per hit
+const LEVELS=[{speed:150,miss:34},{speed:235,miss:26},{speed:345,miss:18}]; // computer bat
+
+// ---- Skins: "wins" is how many wins against the computer unlock it ----
+// foe = the other bat. seeds, stars and stripes are optional decorations.
+const SKINS=[
+ {id:'classic',name:'Classic',wins:0,floor:'#a8322a',deep:'#7d211c',panel:'#0d3568',table:'#17549c',table2:'#1c60b0',line:'#ffffff',bat:'#14161c',shine:'#5c6373',grip:'#c98d4e',foe:'#d8392d',ball:'#ffd23c'},
+ {id:'club',name:'Clubhouse',wins:1,floor:'#7a4a24',deep:'#573214',panel:'#0f3d2a',table:'#1d6b48',table2:'#237a54',line:'#fff6dd',bat:'#c22b35',shine:'#ff8b8b',grip:'#e8c48a',foe:'#16211c',ball:'#ffffff'},
+ {id:'sunset',name:'Sunset',wins:3,floor:'#5b2140',deep:'#3f132b',panel:'#6b1f3d',table:'#e0623f',table2:'#ee7d45',line:'#ffe9c7',bat:'#4a1942',shine:'#b56aa8',grip:'#ffd08a',foe:'#ffe9c7',ball:'#fff3a8'},
+ {id:'ice',name:'Ice rink',wins:5,floor:'#1d4a66',deep:'#123449',panel:'#14405a',table:'#a9d9ea',table2:'#bfe6f2',line:'#d13b4a',bat:'#0f5f8c',shine:'#7fd0f5',grip:'#eef8fb',foe:'#d13b4a',ball:'#14202b'},
+ {id:'melon',name:'Watermelon',wins:10,floor:'#1f5a2c',deep:'#143f1d',panel:'#8f1f35',table:'#e2435a',table2:'#ec5a6e',line:'#d9f2c0',bat:'#2f8a3e',shine:'#a5e08c',grip:'#d9f2c0',foe:'#fff3e6',ball:'#fff3e6',stripes:'#17592a',seeds:'#4a0f1c'},
+ {id:'arcade',name:'Arcade',wins:15,floor:'#3a1070',deep:'#260a4d',panel:'#2a0c55',table:'#120a24',table2:'#1a0f33',line:'#ff4fc3',bat:'#28e0e6',shine:'#d6feff',grip:'#7d5cff',foe:'#ff4fc3',ball:'#f6ff5c',stripes:'#12a5b5'},
+ {id:'galaxy',name:'Galaxy',wins:25,floor:'#141232',deep:'#0a091d',panel:'#1b1850',table:'#1d1a4f',table2:'#2f2470',line:'#a99cff',bat:'#f4f1ff',shine:'#a99cff',grip:'#7a6be0',foe:'#ff7f6b',ball:'#ffe08a',stars:'#ffffff'},
+ {id:'gold',name:'Solid gold',wins:40,floor:'#4a0f1c',deep:'#300811',panel:'#4a0f1c',table:'#7a1a2c',table2:'#8c2236',line:'#f2c94c',bat:'#f2c94c',shine:'#fff6cf',grip:'#fff0b8',foe:'#1c1416',ball:'#ffe27a',stripes:'#d9a92e',stars:'#f2c94c'}];
+const DOTS=[...Array(46)].map((_,i)=>[(i*157+31)%400,(i*263+77)%640,1+i%3*.7]);
+
+const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d');
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const TOP=44, BOT=H-44;                  // where each bat sits
+let state='menu', two=false, level=0, sound=true, score=[0,0];  // score: [bottom, top]
+let bot=W/2, top_=W/2, aim=0, ball, trail=[], keys={}, fingers={}, last=0, audio;
+let wins=0, skin='classic', fresh=null;   // fresh = a skin unlocked by this very win
+try{const s=JSON.parse(localStorage.pong||'{}');level=[0,1,2].includes(s.level)?s.level:0;sound=s.sound!==false;
+  wins=Math.max(0,Math.floor(+s.wins)||0);if(SKINS.some(k=>k.id===s.skin))skin=s.skin}catch{}
+const save=()=>{try{localStorage.pong=JSON.stringify({level,sound,wins,skin})}catch{}};
+const owned=k=>wins>=k.wins;
+const look=()=>{const k=SKINS.find(k=>k.id===skin);return k&&owned(k)?k:SKINS[0]};
+const plural=n=>n+(n===1?' win':' wins');
+
+
+
+function beep(f,len=.06){
+  if(!sound||!audio)return;
+  const o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime;
+  o.type='triangle';o.frequency.value=f;v.gain.setValueAtTime(.25,t);v.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(v).connect(audio.destination);o.start(t);o.stop(t+len);
+}
+function serve(dir){                     // dir: 1 = toward the bottom, -1 = toward the top
+  const a=(Math.random()-.5)*1;
+  ball={x:W/2,y:H/2,s:START,vx:START*Math.sin(a),vy:dir*START*Math.cos(a),wait:.9};
+  trail=[];
+}
+function show(){
+  $('sb').textContent=score[0];$('st').textContent=score[1];
+  $('nb').textContent=two?'P1':'You';$('nt').textContent=two?'P2':'CPU';
+  $('snd').textContent=sound?'Sound on':'Sound off';$('snd').setAttribute('aria-pressed',sound);
+  $('panel').hidden=state==='play';$('pause').disabled=state!=='play';
+  $('pause').style.opacity=state==='play'?1:.5;$('go').hidden=state!=='pause';
+  document.querySelectorAll('#lv button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.l===level));
+  if(state==='pause'){$('title').textContent='Paused';$('msg').textContent='Take your time.'}
+  if(state==='over'){
+    const b=score[0]>score[1];
+    $('title').textContent=two?(b?'Player 1 wins!':'Player 2 wins!'):(b?'You win!':'Computer wins');
+    const n=SKINS.find(k=>!owned(k));
+    $('msg').textContent=two?'Play again?':fresh?`You unlocked the ${fresh.name} skin!`:
+      n?`${plural(n.wins-wins)} to go for the ${n.name} skin.`:'You have every skin. Play again?';
+  }
+  $('use').hidden=!(state==='over'&&fresh&&skin!==fresh.id);
+  if(fresh)$('use').textContent='Use '+fresh.name;
+  const k=look(),st=document.documentElement.style;
+  for(const v of['floor','deep','panel'])st.setProperty('--'+v,k[v]);
+  if(!$('shop').hidden)shop();
+}
+function shop(){
+  const n=SKINS.find(k=>!owned(k));
+  $('prog').textContent=`${plural(wins)} against the computer. `+(n?`Next skin at ${n.wins}.`:'Every skin unlocked!');
+  [...$('list').children].forEach((b,i)=>{
+    const k=SKINS[i],on=look()===k;
+    b.setAttribute('aria-pressed',on);b.setAttribute('aria-disabled',!owned(k));
+    b.querySelector('span').textContent=on?'In use':owned(k)?'Tap to use':'Unlocks at '+plural(k.wins);
+  });
+}
+function wear(id){skin=id;save();show()}
+function start(t){
+  fresh=null;
+  try{audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}
+  two=t;score=[0,0];bot=top_=W/2;fingers={};state='play';serve(Math.random()<.5?1:-1);show();
+}
+function pause(){if(state==='play'){state='pause';fingers={};show()}}
+function point(p){
+  score[p]++;beep(p===0?660:180,.25);
+  if(score[p]>=WIN){
+    state='over';fresh=null;
+    if(p===0&&!two){                     // only wins against the computer count
+      wins++;fresh=SKINS.find(k=>k.wins===wins)||null;save();
+      if(fresh)[523,659,784].forEach((f,i)=>setTimeout(beep,250+i*130,f,.3));
+    }
+  }
+  serve(p===0?-1:1);show();              // whoever lost the point receives
+}
+function hit(x,dir){
+  const o=clamp((ball.x-x)/(BAT/2),-1,1),a=o*.95;   // hit position sets the angle
+  ball.s=Math.min(ball.s*FASTER,MAX);
+  ball.vx=ball.s*Math.sin(a);ball.vy=dir*ball.s*Math.cos(a);
+  aim=(Math.random()*2-1)*LEVELS[level].miss;
+  beep(dir<0?440:360);
+}
+function step(dt){
+  const lim=x=>clamp(x,BAT/2,W-BAT/2), k=c=>keys[c]?1:0;
+  const ar=k('ArrowRight')-k('ArrowLeft'), ad=k('KeyD')-k('KeyA');
+  if(two){bot=lim(bot+ar*460*dt);top_=lim(top_+ad*460*dt)}
+  else{
+    bot=lim(bot+clamp(ar+ad,-1,1)*460*dt);
+    const goal=ball.vy<0?ball.x+aim:W/2,d=goal-top_,m=LEVELS[level].speed*dt;
+    top_=lim(top_+clamp(d,-m,m));
+  }
+  if(ball.wait>0){ball.wait-=dt;return}
+  ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;
+  if(ball.x<R){ball.x=R;ball.vx=Math.abs(ball.vx);beep(260,.04)}
+  if(ball.x>W-R){ball.x=W-R;ball.vx=-Math.abs(ball.vx);beep(260,.04)}
+  const reach=BAT_H/2+R;
+  if(ball.vy>0&&Math.abs(ball.y-BOT)<reach&&Math.abs(ball.x-bot)<BAT/2+R){ball.y=BOT-reach;hit(bot,-1)}
+  else if(ball.vy<0&&Math.abs(ball.y-TOP)<reach&&Math.abs(ball.x-top_)<BAT/2+R){ball.y=TOP+reach;hit(top_,1)}
+  if(ball.y>H+R)point(1);else if(ball.y<-R)point(0);
+}
+function disc(g,x,y,r,col){g.fillStyle=col;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function bat(g,x,y,k,mine){              // mine = the bottom bat, which wears the skin
+  const l=x-BAT/2,t=y-BAT_H/2,box=(c,x,y,w,h,r)=>{g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()};
+  box('#0003',l+5,t+7,BAT,BAT_H,8);
+  box(k.grip,x-9,mine?y:y-28,18,28,5);
+  g.fillStyle='#0004';g.fillRect(x+3,mine?y+6:y-26,4,20);
+  box(mine?k.bat:k.foe,l,t,BAT,BAT_H,8);
+  if(mine&&k.stripes){g.fillStyle=k.stripes;for(let i=0;i<5;i++)g.fillRect(l+11+i*14,t,6,BAT_H)}
+  box(mine?k.shine:'#fff6',l+6,t+3,BAT-12,3,2);
+}
+function decor(g,k){
+  if(k.seeds){g.fillStyle=k.seeds;for(const[x,y]of DOTS){g.beginPath();g.ellipse(x,y,2.6,4.6,x%3-1,0,7);g.fill()}}
+  if(k.stars){g.globalAlpha=.6;for(const[x,y,r]of DOTS)disc(g,x,y,r,k.stars);g.globalAlpha=1}
+}
+function drawBall(g,x,y,k){
+  disc(g,x+5,y+8,R,'#0004');disc(g,x,y,R,k.ball);disc(g,x-3,y-3,3,'#fffb');
+}
+function draw(){
+  const k=look();
+  g.setTransform(cv.width/W,0,0,cv.height/H,0,0);
+  g.fillStyle=k.table;g.fillRect(0,0,W,H);
+  g.fillStyle=k.table2;g.beginPath();g.moveTo(0,0);g.lineTo(W,0);g.lineTo(0,H);g.fill();
+  decor(g,k);
+  g.strokeStyle=k.line;g.lineWidth=5;g.strokeRect(2.5,2.5,W-5,H-5);
+  g.globalAlpha=.6;g.fillStyle=k.line;g.fillRect(W/2-1,0,2,H);g.globalAlpha=1;
+  g.fillStyle='#0003';g.fillRect(0,H/2+3,W,9);
+  g.fillStyle=k.panel;g.fillRect(0,H/2-5,W,9);
+  g.fillStyle=k.line;g.fillRect(0,H/2-5,W,3);
+  bat(g,top_,TOP,k,false);bat(g,bot,BOT,k,true);
+  trail.forEach((p,i)=>{g.globalAlpha=i/trail.length*.3;disc(g,p[0],p[1],R*i/trail.length,k.ball)});g.globalAlpha=1;
+  drawBall(g,ball.x,ball.y,k);
+}
+$('list').innerHTML=SKINS.map(k=>`<button id="skin-${k.id}"><canvas width="400" height="240"></canvas><b>${k.name}</b><span></span></button>`).join('');
+SKINS.forEach((k,i)=>{                   // little preview of each skin
+  const b=$('list').children[i],c=b.querySelector('canvas').getContext('2d');
+  c.scale(2.6,2.6);c.fillStyle=k.table;c.fillRect(0,0,154,93);
+  c.fillStyle=k.table2;c.beginPath();c.moveTo(0,0);c.lineTo(154,0);c.lineTo(0,93);c.fill();
+  c.save();c.scale(.6,.6);decor(c,k);c.restore();
+  c.fillStyle=k.line;c.fillRect(0,0,154,4);
+  bat(c,77,58,k,true);drawBall(c,104,28,k);
+  b.onclick=()=>{if(owned(k))wear(k.id)};
+});
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
+function frame(t){
+  let dt=Math.min((t-last)/1000,.05);last=t;
+  if(state==='play'){
+    if(!calm.matches&&ball.wait<=0){trail.push([ball.x,ball.y]);if(trail.length>10)trail.shift()}
+    for(;dt>0&&state==='play';dt-=1/240)step(Math.min(dt,1/240));  // small steps: no tunnelling
+  }
+  draw();requestAnimationFrame(frame);
+}
+
+// ---- Touch and mouse: each finger is tied to the half it started in ----
+const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*W,(e.clientY-r.top)/r.height*H]};
+const drag=e=>{const x=clamp(pos(e)[0],BAT/2,W-BAT/2);if(fingers[e.pointerId]==='top')top_=x;else bot=x};
+cv.addEventListener('pointerdown',e=>{
+  if(state!=='play')return;
+  e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch{}
+  fingers[e.pointerId]=two&&pos(e)[1]<H/2?'top':'bot';drag(e);
+});
+cv.addEventListener('pointermove',e=>{if(state==='play'&&fingers[e.pointerId])drag(e)});
+for(const n of['pointerup','pointercancel'])cv.addEventListener(n,e=>{delete fingers[e.pointerId]});
+addEventListener('keydown',e=>{
+  keys[e.code]=true;
+  if(e.code==='KeyP'||e.code==='Escape')!$('shop').hidden?$('done').click():state==='play'?pause():state==='pause'&&$('go').click();
+});
+addEventListener('keyup',e=>{keys[e.code]=false});
+addEventListener('blur',()=>{keys={}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+
+$('one').onclick=()=>start(false);
+$('two').onclick=()=>start(true);
+$('pause').onclick=pause;
+$('skins').onclick=()=>{$('shop').hidden=false;shop();$('done').focus({preventScroll:true})};
+$('done').onclick=()=>{$('shop').hidden=true};
+$('use').onclick=()=>wear(fresh.id);
+$('go').onclick=()=>{try{audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}state='play';if(ball.wait<.6)ball.wait=.6;show()};
+$('snd').onclick=()=>{sound=!sound;save();show()};
+$('lv').onclick=e=>{if(e.target.dataset.l){level=+e.target.dataset.l;save();show()}};
+
+const fit=new ResizeObserver(()=>{const d=Math.min(devicePixelRatio||1,3);cv.width=Math.round(cv.clientWidth*d)||W;cv.height=Math.round(cv.clientHeight*d)||H;draw()});
+serve(1);
+show();fit.observe(cv);requestAnimationFrame(frame);
+}
+</script></body></html>
