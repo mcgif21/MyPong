@@ -9,8 +9,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="MyPong">
 <meta name="theme-color" content="#a8322a">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&display=swap">
 <style>
+@font-face{font-family:"Barlow Condensed";font-weight:600;font-display:swap;src:url(fonts/barlow-condensed-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Condensed";font-weight:800;font-display:swap;src:url(fonts/barlow-condensed-latin-800-normal.woff2) format("woff2")}
 :root{color-scheme:dark;--floor:#a8322a;--deep:#7d211c;--panel:#0d3568;--ink:#fff;--ball:#ffd23c}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0;overflow:hidden}
@@ -34,10 +35,14 @@ p{margin:0;max-width:18em}
 #lv{display:flex;gap:6px;width:min(100%,250px)}
 #panel #lv button{flex:1;font-size:18px;padding:4px;background:#fff3;color:#fff}
 #panel #lv [aria-pressed=true]{background:#fff;color:var(--panel)}
-#shop{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--panel);border-radius:6px}
-#shop header{flex:none}
+#shop,#how{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;padding:14px;background:var(--panel);border-radius:6px}
+#shop header,#how header{flex:none}
+#how{overflow-y:auto}
+#how ol{margin:0;padding-left:1.3em;font-size:21px;line-height:1.35}
+#how li{margin-bottom:12px}
+#how p{font-size:19px}
 h2{font-size:30px;font-weight:800;line-height:1;margin:0}
-#done{background:var(--ball);color:#3a2500}
+#done,#close{background:var(--ball);color:#3a2500}
 #list{flex:1;overflow-y:auto;overscroll-behavior:contain;display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start;grid-auto-rows:max-content}
 #list button{min-height:max-content;padding:0 0 6px;display:block;height:auto;background:#fff2;overflow:hidden;line-height:1.2;border:3px solid transparent;touch-action:pan-y}
 #list button[aria-pressed=true]{border-color:var(--ball)}
@@ -62,6 +67,12 @@ h2{font-size:30px;font-weight:800;line-height:1;margin:0}
     <div id="lv" role="group" aria-label="Difficulty"><button data-l="0">Easy</button><button data-l="1">Medium</button><button data-l="2">Hard</button></div>
     <button id="two">Two players</button>
     <button id="skins">Skins</button>
+    <button id="install" hidden>Install app</button>
+  </div>
+  <div id="how" role="dialog" aria-label="Install MyPong" hidden>
+    <header><h2>Install MyPong</h2><button id="close">Done</button></header>
+    <ol id="steps"></ol>
+    <p>It gets its own icon, opens full screen and works offline.</p>
   </div>
   <div id="shop" role="dialog" aria-label="Skins" hidden>
     <header><h2>Skins</h2><button id="done">Done</button></header>
@@ -135,8 +146,32 @@ function show(){
   if(fresh)$('use').textContent='Use '+fresh.name;
   const k=look(),st=document.documentElement.style;
   for(const v of['floor','deep','panel'])st.setProperty('--'+v,k[v]);
+  document.querySelector('meta[name=theme-color]').content=k.floor;
+  $('install').hidden=installed()||state==='pause';
   if(!$('shop').hidden)shop();
 }
+// ---- Installing as an app. Chrome, Edge and Android can do it from the button;
+// Apple devices need the steps, because Safari gives pages no install button. ----
+let offer=null;
+const installed=()=>matchMedia('(display-mode:standalone)').matches||navigator.standalone===true;
+const steps=()=>{
+  const u=navigator.userAgent, touchMac=/Macintosh/.test(u)&&navigator.maxTouchPoints>1;
+  if(/iPhone|iPad/.test(u)||touchMac)return['Tap the Share button, the square with an arrow pointing up. It may be behind the three dots.','Scroll down and tap Add to Home Screen.','Tap Add.'];
+  if(/Android/.test(u))return['Open the browser menu, the three dots.','Tap Install app or Add to Home screen.','Tap Install.'];
+  if(/Macintosh/.test(u)&&/Safari/.test(u)&&!/Chrome|Edg|Firefox/.test(u))return['In the menu bar, open File.','Choose Add to Dock.','Click Add.'];
+  if(/Firefox/.test(u))return['Open this page in Chrome or Edge.','Click Install app here again.'];
+  return['Look for the install icon at the right of the address bar.','If it is not there, open the browser menu and look for Install MyPong or Apps.','Click Install.'];
+};
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();offer=e});
+addEventListener('appinstalled',()=>{offer=null;$('how').hidden=true;$('install').hidden=true});
+$('install').onclick=async()=>{
+  if(offer){const o=offer;offer=null;o.prompt();return}
+  $('steps').innerHTML=steps().map(t=>`<li>${t}</li>`).join('');
+  $('how').hidden=false;$('close').focus({preventScroll:true});
+};
+$('close').onclick=()=>{$('how').hidden=true};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});  // offline play
+
 function shop(){
   const n=SKINS.find(k=>!owned(k));
   $('prog').textContent=`${plural(wins)} against the computer. `+(n?`Next skin at ${n.wins}.`:'Every skin unlocked!');
@@ -250,10 +285,12 @@ cv.addEventListener('pointerdown',e=>{
   fingers[e.pointerId]=two&&pos(e)[1]<H/2?'top':'bot';drag(e);
 });
 cv.addEventListener('pointermove',e=>{if(state==='play'&&fingers[e.pointerId])drag(e)});
+// With a mouse, the bat simply follows the pointer.
+addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&state==='play'&&!two&&!fingers[e.pointerId])bot=clamp(pos(e)[0],BAT/2,W-BAT/2)});
 for(const n of['pointerup','pointercancel'])cv.addEventListener(n,e=>{delete fingers[e.pointerId]});
 addEventListener('keydown',e=>{
   keys[e.code]=true;
-  if(e.code==='KeyP'||e.code==='Escape')!$('shop').hidden?$('done').click():state==='play'?pause():state==='pause'&&$('go').click();
+  if(e.code==='KeyP'||e.code==='Escape')!$('how').hidden?$('close').click():!$('shop').hidden?$('done').click():state==='play'?pause():state==='pause'&&$('go').click();
 });
 addEventListener('keyup',e=>{keys[e.code]=false});
 addEventListener('blur',()=>{keys={}});
@@ -270,6 +307,7 @@ $('snd').onclick=()=>{sound=!sound;save();show()};
 $('lv').onclick=e=>{if(e.target.dataset.l){level=+e.target.dataset.l;save();show()}};
 
 const fit=new ResizeObserver(()=>{const d=Math.min(devicePixelRatio||1,3);cv.width=Math.round(cv.clientWidth*d)||W;cv.height=Math.round(cv.clientHeight*d)||H;draw()});
+if(matchMedia('(hover:hover) and (pointer:fine)').matches)$('msg').textContent='Move your mouse or use the arrow keys. First to 7 wins.';
 serve(1);
 show();fit.observe(cv);requestAnimationFrame(frame);
 }
